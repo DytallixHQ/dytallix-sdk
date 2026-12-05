@@ -265,6 +265,22 @@ Subcommands:
 - `simulate-tx <address> <amount>`
 - `benchmark`
 
+For a quick local check, `dytallix dev benchmark` prints single-message signing
+and verification throughput plus verification rates for batches of 64, 256 and
+1,024 under one key. For repeatable measurements, run the Criterion suite
+from an SDK checkout:
+
+```bash
+cargo bench --locked -p dytallix-core --bench signatures
+```
+
+The suite uses 32-byte messages and the public SDK methods. ML-DSA-65 verification
+runs serially over 1, 64, 256 and 1,024 distinct key/message/signature triples.
+Throughput is verified signatures per second. Inputs are prepared and checked
+before timing. The suite also times key generation, signing and the SDK's
+SPHINCS+-SHAKE-192s-simple signing and verification calls. Report the commit,
+CPU, OS, `rustc -Vv`, compiler flags and Criterion settings with results.
+
 ### `config`
 
 Subcommands:

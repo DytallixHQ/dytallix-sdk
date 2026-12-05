@@ -14,3 +14,10 @@ blake3 = { workspace = true }
 bech32 = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = "0.8"
+
+[[bench]]
+name = "signatures"
+harness = false
