@@ -6,7 +6,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use dytallix_core::keypair::DytallixKeypair;
-use dytallix_core::signature::verify_mldsa65;
+use dytallix_core::signature::{batch_verify_mldsa65, verify_mldsa65};
 
 use crate::commands::{
     active_entry, configured_client, configured_faucet, hex_to_bytes, load_keystore, open_url,
@@ -101,18 +101,24 @@ async fn simulate_tx(address: String, amount: u128) -> Result<()> {
 
 fn benchmark() -> Result<()> {
     let keypair = DytallixKeypair::generate();
-    let message = b"benchmark-dytallix-cli";
-    let iterations = 100u32;
+    let messages: Vec<_> = (0..1024u32)
+        .map(|index| {
+            let mut digest = vec![0x42; 32];
+            digest[..4].copy_from_slice(&index.to_le_bytes());
+            digest
+        })
+        .collect();
+    let iterations = messages.len();
 
     let sign_start = Instant::now();
-    let mut signatures = Vec::with_capacity(iterations as usize);
-    for _ in 0..iterations {
+    let mut signatures = Vec::with_capacity(iterations);
+    for message in &messages {
         signatures.push(keypair.sign(message)?);
     }
     let sign_elapsed = sign_start.elapsed();
 
     let verify_start = Instant::now();
-    for signature in &signatures {
+    for (signature, message) in signatures.iter().zip(&messages) {
         let valid = verify_mldsa65(keypair.public_key(), message, signature)?;
         if !valid {
             return Err(anyhow::anyhow!(
@@ -125,11 +131,29 @@ fn benchmark() -> Result<()> {
     output::section("Benchmark");
     println!(
         "Sign throughput:   {:.2} ops/s",
-        f64::from(iterations) / sign_elapsed.as_secs_f64()
+        iterations as f64 / sign_elapsed.as_secs_f64()
     );
     println!(
         "Verify throughput: {:.2} ops/s",
-        f64::from(iterations) / verify_elapsed.as_secs_f64()
+        iterations as f64 / verify_elapsed.as_secs_f64()
     );
+    let batch: Vec<_> = messages
+        .into_iter()
+        .zip(signatures)
+        .map(|(digest, signature)| (keypair.public_key().to_vec(), digest, signature))
+        .collect();
+    for size in [64, 256, 1024] {
+        let start = Instant::now();
+        let results = batch_verify_mldsa65(&batch[..size])?;
+        let elapsed = start.elapsed();
+        anyhow::ensure!(
+            results.len() == size && results.iter().all(|v| *v),
+            "Batch verification failed"
+        );
+        println!(
+            "Batch {size}: {:.2} signatures/s",
+            size as f64 / elapsed.as_secs_f64()
+        );
+    }
     Ok(())
 }
